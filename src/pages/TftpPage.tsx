@@ -8,6 +8,7 @@ import {
   FilePlus2,
   Send,
   FolderOpen,
+  RefreshCw,
 } from 'lucide-react';
 import { apiJson } from '../api.ts';
 import { MonacoCodeEditor } from '../components/MonacoCode.tsx';
@@ -45,6 +46,7 @@ export const TftpPage: React.FC<TftpPageProps> = ({
   const [newCfgBody, setNewCfgBody] = useState('#\nsysname SW-NEW\n#\nreturn\n');
   const [newVerName, setNewVerName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const dhcpServerIp = state.services.resolvedServerIp || state.config.dhcp.server_ip || '';
 
@@ -136,6 +138,20 @@ export const TftpPage: React.FC<TftpPageProps> = ({
       notify(`已删除 ${folder}/${filename}`, 'info');
     } catch (e) {
       notify(String(e), 'error');
+    }
+  };
+
+  const handleRefreshFiles = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      const next = await apiJson<AppState>('/api/state');
+      onStateChange(next);
+      notify('文件列表已刷新', 'success');
+    } catch (e) {
+      notify(String(e), 'error');
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -389,21 +405,33 @@ export const TftpPage: React.FC<TftpPageProps> = ({
               TFTP 根目录文件库
             </h2>
           </div>
-          <div className="flex items-center gap-1 bg-[#F3F4F6] dark:bg-[#0F141B] p-1 rounded-lg text-[12px]">
-            {(['configuration', 'version', 'scripts'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setFolderTab(tab)}
-                className={`px-3 py-1 rounded-md font-mono cursor-pointer transition-colors ${
-                  folderTab === tab
-                    ? 'bg-white dark:bg-[#1E293B] text-[#111827] dark:text-[#F1F5F9] font-semibold shadow-sm'
-                    : 'text-[#6B7280] dark:text-[#94A3B8]'
-                }`}
-              >
-                {tab}/ ({state.files[tab].length})
-              </button>
-            ))}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 bg-[#F3F4F6] dark:bg-[#0F141B] p-1 rounded-lg text-[12px]">
+              {(['configuration', 'version', 'scripts'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setFolderTab(tab)}
+                  className={`px-3 py-1 rounded-md font-mono cursor-pointer transition-colors ${
+                    folderTab === tab
+                      ? 'bg-white dark:bg-[#1E293B] text-[#111827] dark:text-[#F1F5F9] font-semibold shadow-sm'
+                      : 'text-[#6B7280] dark:text-[#94A3B8]'
+                  }`}
+                >
+                  {tab}/ ({state.files[tab].length})
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={handleRefreshFiles}
+              title="重新读取根目录文件列表"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-[#D1D5DB] dark:border-[#334155] bg-white dark:bg-[#161D26] hover:bg-[#F3F4F6] dark:hover:bg-[#1E293B] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>{refreshing ? '刷新中...' : '刷新文件'}</span>
+            </button>
           </div>
         </div>
 
