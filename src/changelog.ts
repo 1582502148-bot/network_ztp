@@ -10,6 +10,15 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.0.4',
+    date: '2026-12-15',
+    title: '生产模式启动修复',
+    items: [
+      '修复生产模式启动崩溃：Express 5 不再接受 app.get("*") 通配写法，前端路由回退改为 app.get("/{*splat}")。',
+      '解决拉取 v1.0.1 – v1.0.3 源码后服务无法启动、页面一直停留在「启动中」的问题。',
+    ],
+  },
+  {
     version: '1.0.3',
     date: '2026-12-15',
     title: '版本迭代记录',
