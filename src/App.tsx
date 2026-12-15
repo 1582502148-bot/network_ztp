@@ -44,7 +44,7 @@ export function App() {
     latest: string | null;
     message?: string;
     url?: string;
-  }>({ open: false, loading: false, current: '1.0.0', latest: null });
+  }>({ open: false, loading: false, current: '1.0.1', latest: null });
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -208,7 +208,7 @@ export function App() {
     setUpdateModal({
       open: true,
       loading: true,
-      current: state?.appVersion || '1.0.0',
+      current: state?.appVersion || '1.0.1',
       latest: null,
     });
     try {

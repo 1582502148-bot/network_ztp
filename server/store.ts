@@ -16,7 +16,7 @@ import type {
   ZtpConfig,
 } from './types.ts';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.0.1';
 export const APP_REPO = '1582502148-bot/ztp';
 
 export const ROOT_DIR = process.cwd();
