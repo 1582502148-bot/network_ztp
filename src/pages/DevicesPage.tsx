@@ -13,6 +13,7 @@ import {
   FileCode2,
   Edit3,
   X,
+  FolderSearch,
 } from 'lucide-react';
 import { apiJson } from '../api.ts';
 import { MonacoCodeEditor } from '../components/MonacoCode.tsx';
@@ -34,6 +35,19 @@ const EMPTY_DEV: DeviceEntry = {
   patch_file: '',
 };
 
+interface ScanCandidate {
+  sn: string;
+  device_name: string;
+  config_file: string;
+  exists: boolean;
+}
+
+interface ScanResult {
+  candidates: ScanCandidate[];
+  total: number;
+  pending: number;
+}
+
 export const DevicesPage: React.FC<DevicesPageProps> = ({
   state,
   theme,
@@ -54,6 +68,11 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pasteModel, setPasteModel] = useState(Object.keys(state.config.device_models)[0] || '');
+
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanLoading, setScanLoading] = useState(false);
+  const [scanModel, setScanModel] = useState('');
+  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
 
   const [cfgModal, setCfgModal] = useState<{ open: boolean; filename: string; content: string }>({
     open: false,
@@ -180,6 +199,43 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
       notify('批量创建设备成功', 'success');
     } catch (e) {
       notify(String(e), 'error');
+    }
+  };
+
+  const openScan = async () => {
+    setScanOpen(true);
+    setScanModel('');
+    setScanResult(null);
+    setScanLoading(true);
+    try {
+      const res = await apiJson<ScanResult>('/api/devices/scan-config', {
+        method: 'POST',
+        body: JSON.stringify({ dryRun: true }),
+      });
+      setScanResult(res);
+    } catch (e) {
+      notify(String(e), 'error');
+      setScanOpen(false);
+    } finally {
+      setScanLoading(false);
+    }
+  };
+
+  const importScanned = async () => {
+    setScanLoading(true);
+    try {
+      const next = await apiJson<AppState>('/api/devices/scan-config', {
+        method: 'POST',
+        body: JSON.stringify({ model: scanModel }),
+      });
+      onStateChange(next);
+      setDirty(true);
+      setScanOpen(false);
+      notify(`已从配置目录新增 ${scanResult?.pending ?? 0} 台设备`, 'success');
+    } catch (e) {
+      notify(String(e), 'error');
+    } finally {
+      setScanLoading(false);
     }
   };
 
@@ -362,6 +418,14 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => void openScan()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] border border-[#D1D5DB] dark:border-[#334155] hover:bg-[#F3F4F6] dark:hover:bg-[#1E293B] cursor-pointer"
+          >
+            <FolderSearch className="w-3.5 h-3.5" />
+            <span>扫描配置目录</span>
+          </button>
+          <button
+            type="button"
             onClick={loadTemplates}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] border border-[#D1D5DB] dark:border-[#334155] hover:bg-[#F3F4F6] dark:hover:bg-[#1E293B] cursor-pointer"
           >
@@ -492,11 +556,17 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                     <td className="px-3 py-2.5 font-semibold">{dev.device_name}</td>
                     <td className="px-3 py-2.5 font-mono text-[12px]">{dev.sn}</td>
                     <td className="px-3 py-2.5">
-                      <span className="font-mono text-[12px]">{dev.model}</span>
-                      {!modelMatched && (
-                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#FFF7ED] dark:bg-[#2F1E10] text-[#C2410C] dark:text-[#FDBA74] text-[10.5px]">
-                          未关联型号表
+                      <span className="font-mono text-[12px]">{dev.model || '--'}</span>
+                      {!dev.model ? (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#F3F4F6] dark:bg-[#1E293B] text-[#6B7280] dark:text-[#94A3B8] text-[10.5px]">
+                          不升级
                         </span>
+                      ) : (
+                        !modelMatched && (
+                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#FFF7ED] dark:bg-[#2F1E10] text-[#C2410C] dark:text-[#FDBA74] text-[10.5px]">
+                            未关联型号表
+                          </span>
+                        )
                       )}
                     </td>
                     <td className="px-3 py-2.5 font-mono text-[12px]">
@@ -592,6 +662,10 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                   value={form.model}
                   onChange={(e) => {
                     const m = e.target.value;
+                    if (!m) {
+                      setForm((f) => ({ ...f, model: '', version_file: '', patch_file: '' }));
+                      return;
+                    }
                     const md = state.config.device_models[m];
                     setForm((f) => ({
                       ...f,
@@ -602,6 +676,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                   }}
                   className="w-full px-3 py-1.5 rounded-lg border border-[#D1D5DB] dark:border-[#334155] bg-white dark:bg-[#0F141B]"
                 >
+                  <option value="">不升级（不指定型号）</option>
                   {!modelNames.includes(form.model) && form.model && (
                     <option value={form.model}>{form.model} (未登记型号)</option>
                   )}
@@ -661,6 +736,129 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
               >
                 保存设备
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Scan configuration/ Modal */}
+      {scanOpen && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-[#161D26] border border-[#E5E7EB] dark:border-[#263140] rounded-xl w-full max-w-2xl p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[15px] font-bold">扫描 configuration 目录</h3>
+              <button
+                type="button"
+                onClick={() => setScanOpen(false)}
+                className="p-1 rounded hover:bg-[#F3F4F6] dark:hover:bg-[#1E293B] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[12px] text-[#6B7280] dark:text-[#94A3B8]">
+              只识别 <span className="font-mono">.cfg</span> 文件（跳过 <span className="font-mono">end_</span>{' '}
+              归档）：SN 取文件名去掉后缀，设备名取 SN 后 6 位，配置文件为{' '}
+              <span className="font-mono">&lt;SN&gt;.cfg</span>。
+            </p>
+            <div>
+              <label className="block text-[12px] text-[#6B7280] dark:text-[#94A3B8] mb-1">
+                设备型号（可选，不选则不升级）
+              </label>
+              <select
+                value={scanModel}
+                onChange={(e) => setScanModel(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-lg border border-[#D1D5DB] dark:border-[#334155] bg-white dark:bg-[#0F141B] text-[13px]"
+              >
+                <option value="">不升级（不指定型号）</option>
+                {modelNames.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+              {scanModel && (
+                <p className="mt-1 text-[11.5px] text-[#6B7280] dark:text-[#94A3B8]">
+                  将套用型号默认版本{' '}
+                  <span className="font-mono">
+                    {state.config.device_models[scanModel]?.default_version || '--'}
+                  </span>
+                  ，并按型号执行升级流程。
+                </p>
+              )}
+            </div>
+
+            <div className="border border-[#E5E7EB] dark:border-[#263140] rounded-lg overflow-hidden">
+              <div className="max-h-64 overflow-y-auto">
+                <table className="w-full text-[12.5px]">
+                  <thead className="bg-[#F8FAFC] dark:bg-[#0F141B] text-[#6B7280] dark:text-[#94A3B8] sticky top-0">
+                    <tr>
+                      <th className="text-left px-3 py-2 font-medium">设备名称</th>
+                      <th className="text-left px-3 py-2 font-medium">SN</th>
+                      <th className="text-left px-3 py-2 font-medium">配置文件</th>
+                      <th className="text-right px-3 py-2 font-medium">状态</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F1F5F9] dark:divide-[#1E293B]">
+                    {scanLoading ? (
+                      <tr>
+                        <td colSpan={4} className="px-3 py-8 text-center text-[#94A3B8]">
+                          正在扫描 configuration/...
+                        </td>
+                      </tr>
+                    ) : !scanResult || scanResult.candidates.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-3 py-8 text-center text-[#94A3B8]">
+                          未发现可导入的 .cfg 配置文件
+                        </td>
+                      </tr>
+                    ) : (
+                      scanResult.candidates.map((c) => (
+                        <tr key={c.sn}>
+                          <td className="px-3 py-2 font-semibold">{c.device_name}</td>
+                          <td className="px-3 py-2 font-mono">{c.sn}</td>
+                          <td className="px-3 py-2 font-mono">{c.config_file}</td>
+                          <td className="px-3 py-2 text-right">
+                            {c.exists ? (
+                              <span className="px-1.5 py-0.5 rounded bg-[#F3F4F6] dark:bg-[#1E293B] text-[#6B7280] dark:text-[#94A3B8] text-[10.5px]">
+                                已存在，跳过
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded bg-[#ECFDF5] dark:bg-[#0F2E22] text-[#15803D] dark:text-[#4ADE80] text-[10.5px]">
+                                待新增
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[12px] text-[#6B7280] dark:text-[#94A3B8]">
+                {scanResult
+                  ? `共 ${scanResult.total} 个配置，可新增 ${scanResult.pending} 台，跳过 ${scanResult.total - scanResult.pending} 台`
+                  : '--'}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setScanOpen(false)}
+                  className="px-4 py-1.5 rounded-lg text-[13px] border border-[#D1D5DB] dark:border-[#334155] cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={scanLoading || !scanResult || scanResult.pending === 0}
+                  onClick={() => void importScanned()}
+                  className="px-4 py-1.5 rounded-lg text-[13px] bg-[#E8832A] text-white hover:bg-[#C2410C] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  导入 {scanResult?.pending ?? 0} 台
+                </button>
+              </div>
             </div>
           </div>
         </div>
