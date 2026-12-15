@@ -698,6 +698,72 @@ async function startServer() {
     await sendState(res);
   });
 
+  // Scan configuration/*.cfg into device records (SN and config filename both come from the .cfg stem)
+  app.post('/api/devices/scan-config', async (req, res) => {
+    const { model, dryRun } = (req.body || {}) as { model?: string; dryRun?: boolean };
+    const modelName = typeof model === 'string' ? model.trim() : '';
+    const modelMeta = modelName ? store.config.device_models[modelName] : undefined;
+
+    const existingBySn = new Map<string, string>();
+    for (const dev of Object.values(store.config.devices)) {
+      if (dev.sn) existingBySn.set(dev.sn.trim().toLowerCase(), dev.device_name);
+    }
+    const usedNames = new Set(Object.keys(store.config.devices));
+    const candidates: Array<{
+      sn: string;
+      device_name: string;
+      config_file: string;
+      exists: boolean;
+    }> = [];
+
+    for (const file of store.listDirFiles('configuration')) {
+      const lower = file.name.toLowerCase();
+      if (!lower.endsWith('.cfg') || lower.startsWith('end_')) continue;
+      const sn = file.name.slice(0, -4).trim();
+      if (!sn) continue;
+
+      const existName = existingBySn.get(sn.toLowerCase());
+      if (existName) {
+        candidates.push({ sn, device_name: existName, config_file: `${sn}.cfg`, exists: true });
+        continue;
+      }
+
+      const base = sn.slice(-6);
+      let name = base;
+      let seq = 2;
+      while (usedNames.has(name)) {
+        name = `${base}-${seq}`;
+        seq += 1;
+      }
+      usedNames.add(name);
+      existingBySn.set(sn.toLowerCase(), name);
+      candidates.push({ sn, device_name: name, config_file: `${sn}.cfg`, exists: false });
+    }
+
+    const pending = candidates.filter((c) => !c.exists);
+    if (dryRun) {
+      res.json({ candidates, total: candidates.length, pending: pending.length });
+      return;
+    }
+
+    for (const c of pending) {
+      store.config.devices[c.device_name] = {
+        device_name: c.device_name,
+        sn: c.sn,
+        model: modelName,
+        version_file: modelMeta?.default_version || '',
+        config_file: c.config_file,
+        patch_file: modelMeta?.default_patch || '',
+      };
+    }
+    store.persistConfig();
+    store.addLog(
+      'success',
+      `扫描配置目录新增设备 ${pending.length} 台${modelName ? `（型号 ${modelName}）` : '（不升级）'}，跳过已存在 ${candidates.length - pending.length} 台`
+    );
+    await sendState(res);
+  });
+
   app.post('/api/devices/load-templates', async (_req, res) => {
     const samples: DeviceEntry[] = [
       {
