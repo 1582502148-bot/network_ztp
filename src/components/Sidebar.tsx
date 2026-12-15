@@ -22,6 +22,7 @@ interface SidebarProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   onCheckUpdate: () => void;
+  onShowChangelog: () => void;
 }
 
 const NAV_GROUPS: Array<{
@@ -78,6 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   collapsed,
   onToggleCollapse,
   onCheckUpdate,
+  onShowChangelog,
 }) => {
   return (
     <aside
@@ -179,30 +181,54 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </nav>
 
-      {/* Bottom Version & Update Check */}
-      <div
-        className={`px-3 py-2.5 border-t border-[#E5E7EB] dark:border-[#263140] flex items-center ${
-          collapsed ? 'justify-center' : 'justify-between'
-        } text-[12px]`}
-      >
-        <button
-          type="button"
-          onClick={onCheckUpdate}
-          title="检查版本更新"
-          className="text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-white transition-colors cursor-pointer font-mono"
-        >
-          {collapsed ? `v${appVersion}` : `v${appVersion} · 小范`}
-        </button>
-        {!collapsed && (
+      {/* Bottom Version, Changelog & Update Check */}
+      {collapsed ? (
+        <div className="px-3 py-2.5 border-t border-[#E5E7EB] dark:border-[#263140] flex flex-col items-center gap-1.5 text-[11px]">
           <button
             type="button"
             onClick={onCheckUpdate}
-            className="text-[#64748B] dark:text-[#94A3B8] hover:text-[#E8832A] transition-colors cursor-pointer"
+            title="检查版本更新"
+            className="text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-white transition-colors cursor-pointer font-mono"
           >
-            检查更新
+            v{appVersion}
           </button>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={onShowChangelog}
+            title="版本迭代"
+            className="p-1 rounded text-[#64748B] dark:text-[#94A3B8] hover:text-[#E8832A] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors cursor-pointer"
+          >
+            <History className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      ) : (
+        <div className="px-3 py-2.5 border-t border-[#E5E7EB] dark:border-[#263140] space-y-1.5 text-[12px]">
+          <button
+            type="button"
+            onClick={onCheckUpdate}
+            title="检查版本更新"
+            className="block text-left text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-white transition-colors cursor-pointer font-mono"
+          >
+            v{appVersion} · 小范
+          </button>
+          <div className="flex items-center justify-between text-[11.5px]">
+            <button
+              type="button"
+              onClick={onShowChangelog}
+              className="text-[#64748B] dark:text-[#94A3B8] hover:text-[#E8832A] transition-colors cursor-pointer"
+            >
+              版本迭代
+            </button>
+            <button
+              type="button"
+              onClick={onCheckUpdate}
+              className="text-[#64748B] dark:text-[#94A3B8] hover:text-[#E8832A] transition-colors cursor-pointer"
+            >
+              检查更新
+            </button>
+          </div>
+        </div>
+      )}
     </aside>
   );
 };

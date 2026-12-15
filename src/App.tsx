@@ -13,6 +13,7 @@ import { RecallPage } from './pages/RecallPage.tsx';
 import { NetconfPage } from './pages/NetconfPage.tsx';
 import { HistoryPage } from './pages/HistoryPage.tsx';
 import { apiJson } from './api.ts';
+import { CHANGELOG } from './changelog.ts';
 import type {
   AppState,
   DhcpLeaseEntry,
@@ -37,6 +38,7 @@ export function App() {
   });
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [workDirModalOpen, setWorkDirModalOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
   const [updateModal, setUpdateModal] = useState<{
     open: boolean;
     loading: boolean;
@@ -44,7 +46,7 @@ export function App() {
     latest: string | null;
     message?: string;
     url?: string;
-  }>({ open: false, loading: false, current: '1.0.2', latest: null });
+  }>({ open: false, loading: false, current: '1.0.3', latest: null });
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -208,7 +210,7 @@ export function App() {
     setUpdateModal({
       open: true,
       loading: true,
-      current: state?.appVersion || '1.0.2',
+      current: state?.appVersion || '1.0.3',
       latest: null,
     });
     try {
@@ -252,6 +254,7 @@ export function App() {
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         onCheckUpdate={handleCheckUpdate}
+        onShowChangelog={() => setChangelogOpen(true)}
       />
 
       <div className="flex-1 min-w-0 flex flex-col h-screen overflow-hidden">
@@ -444,6 +447,70 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setUpdateModal((p) => ({ ...p, open: false }))}
+                className="px-4 py-1.5 rounded-lg text-[13px] bg-[#E8832A] text-white hover:bg-[#C2410C] cursor-pointer"
+              >
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Changelog Modal */}
+      {changelogOpen && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-[#161D26] border border-[#E5E7EB] dark:border-[#263140] rounded-xl w-full max-w-2xl max-h-[82vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-[#E5E7EB] dark:border-[#263140]">
+              <h3 className="text-[15px] font-bold text-[#111827] dark:text-[#F1F5F9]">
+                版本迭代
+              </h3>
+              <p className="text-[12px] text-[#6B7280] dark:text-[#94A3B8] mt-0.5">
+                当前运行版本 v{state.appVersion}，以下为历次版本更新内容
+              </p>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+              {CHANGELOG.map((entry) => {
+                const isCurrent = entry.version === state.appVersion;
+                return (
+                  <div
+                    key={entry.version}
+                    className={`rounded-xl border p-3.5 ${
+                      isCurrent
+                        ? 'border-[#E8832A] bg-[#FFF7ED] dark:bg-[#2F1E10]'
+                        : 'border-[#E5E7EB] dark:border-[#263140] bg-[#F8FAFC] dark:bg-[#0F141B]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[14px] font-bold text-[#111827] dark:text-[#F1F5F9]">
+                        v{entry.version}
+                      </span>
+                      <span className="text-[11.5px] text-[#6B7280] dark:text-[#94A3B8] font-mono">
+                        {entry.date}
+                      </span>
+                      {isCurrent && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#E8832A] text-white text-[10.5px] font-semibold">
+                          当前版本
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 text-[13px] font-semibold text-[#111827] dark:text-[#E5E7EB]">
+                      {entry.title}
+                    </div>
+                    <ul className="mt-1.5 space-y-1 text-[12.5px] text-[#374151] dark:text-[#CBD5E1]">
+                      {entry.items.map((item) => (
+                        <li key={item} className="flex gap-1.5">
+                          <span className="text-[#E8832A] shrink-0">·</span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="px-5 py-3 border-t border-[#E5E7EB] dark:border-[#263140] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setChangelogOpen(false)}
                 className="px-4 py-1.5 rounded-lg text-[13px] bg-[#E8832A] text-white hover:bg-[#C2410C] cursor-pointer"
               >
                 关闭
