@@ -1,0 +1,5 @@
+{
+  "name": "ZTP 一体化开局工具",
+  "description": "H3C 交换机零配置部署（ZTP）集成管理工具：工作台部署预检、TFTP/DHCP 服务配置与交换机模板、设备与型号资产管理、ZTP 脚本生成、配置回采漏刷比对与 NETCONF RPC 构建。",
+  "requestFramePermissions": []
+}
