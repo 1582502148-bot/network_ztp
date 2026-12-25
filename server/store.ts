@@ -108,11 +108,7 @@ export function getNetworkInterfaces(): NicInterfaceInfo[] {
 }
 
 export function getLocalIps(): string[] {
-  const ips = getNetworkInterfaces().map((n) => n.ip);
-  if (!ips.includes('192.168.253.251')) {
-    ips.push('192.168.253.251');
-  }
-  return Array.from(new Set(ips));
+  return Array.from(new Set(getNetworkInterfaces().map((n) => n.ip)));
 }
 
 export async function probeUdpPort(
