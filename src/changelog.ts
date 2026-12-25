@@ -10,6 +10,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.0.5',
+    date: '2026-12-25',
+    title: 'TFTP 真实文件服务',
+    items: [
+      '修复设备上电后拿不到文件、完全没有反应的问题：TFTP 启动改为真实监听 UDP 端口，不再只切换界面状态。',
+      '支持 RRQ/OACK/DATA/ACK、blksize/tsize/timeout 协商、超时重传与多设备并发下载。',
+      '只开放 scripts/、configuration/、version/ 目录，拦截路径越界与符号链接逃逸。',
+      '启动失败（端口占用、权限不足、IP 非本机）会明确报错，不再显示假「运行中」。',
+      '传输记录显示真实客户端 IP、字节数、速度与失败原因；配置下发成功后自动留档 end_<文件名>。',
+      '移除伪造的本机地址 192.168.253.251；部署预检会校验 option66 与已生成脚本 IP 是否属于真实网卡。',
+    ],
+  },
+  {
     version: '1.0.4',
     date: '2026-12-15',
     title: '生产模式启动修复',
