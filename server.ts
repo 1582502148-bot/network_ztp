@@ -19,6 +19,7 @@ import { buildPreflightReport, buildSwitchDhcpTemplate, PREFLIGHT_BOOTFILE } fro
 import { createUnifiedScriptContent, createZtpScriptContent } from './server/ztpScriptGen.ts';
 import { compareConfigs, extractConfigAccess, findConfigBlock, splitCommandOutputs } from './server/ztpRecall.ts';
 import { buildNetconfRpc, ERROR_TAG_CN, getDeviceEnableNetconfCli } from './server/netconfBuilder.ts';
+import { archiveDownloadedConfig, TftpServer } from './server/tftpServer.ts';
 import type { DeviceEntry, DeviceModel, PortCheckInfo, ZtpConfig } from './server/types.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -42,6 +43,7 @@ function buildStatePayload() {
   const verFiles = store.listDirFiles('version');
   const scriptFiles = store.listDirFiles('scripts');
   const resolvedIp = store.getResolvedServerIp();
+  const localIps = getLocalIps();
   const scriptMeta = store.getScriptMeta();
   const scriptExists = scriptFiles.some((f) => f.name.toLowerCase() === 'ztp_script.py');
 
@@ -52,6 +54,7 @@ function buildStatePayload() {
     scriptExists,
     scriptMetaServerIp: scriptMeta.server_ip,
     resolvedServerIp: resolvedIp,
+    localIps,
     configFiles: cfgFiles.map((f) => f.name),
     versionFiles: verFiles.map((f) => f.name),
   });
@@ -81,7 +84,7 @@ function buildStatePayload() {
       recallRunning: store.recallRunning,
       autoRecallCounts: store.autoRecallCounts,
       resolvedServerIp: resolvedIp,
-      localIps: getLocalIps(),
+      localIps,
       nics: getNetworkInterfaces(),
       ports: cachedPorts,
     },
@@ -135,6 +138,89 @@ async function startServer() {
 
   wss.on('connection', (ws) => {
     ws.send(JSON.stringify({ type: 'state:sync', payload: buildStatePayload() }));
+  });
+
+  const broadcastState = () => broadcast('state:sync', buildStatePayload());
+  const deviceForFilename = (filename: string): Pick<DeviceEntry, 'device_name' | 'sn'> | undefined => {
+    const requested = path
+      .basename(filename)
+      .toLowerCase()
+      .replace(/^end_/, '');
+    for (const dev of Object.values(store.config.devices)) {
+      const sn = (dev.sn || '').toLowerCase();
+      const configured = path
+        .basename(dev.config_file || '')
+        .toLowerCase()
+        .replace(/^end_/, '');
+      if ((sn && requested.includes(sn)) || (configured && requested === configured)) {
+        return { device_name: dev.device_name, sn: dev.sn };
+      }
+    }
+    return undefined;
+  };
+  const transferSpeed = (bytes: number, elapsedMs: number): string => {
+    const bytesPerSecond = Math.round((bytes * 1000) / Math.max(1, elapsedMs));
+    if (bytesPerSecond >= 1024 * 1024) return `${(bytesPerSecond / 1024 / 1024).toFixed(2)} MB/s`;
+    return `${(bytesPerSecond / 1024).toFixed(1)} KB/s`;
+  };
+
+  const tftpServer = new TftpServer({
+    rootDir: ROOT_DIR,
+    onRunningChange: (running, error) => {
+      store.tftpRunning = running;
+      if (error) store.addLog('error', `TFTP 服务异常停止: ${error.message}`);
+      void refreshPorts().then(broadcastState);
+    },
+    onRequest: (info) => {
+      store.addLog(
+        'info',
+        `TFTP RRQ ${info.filename} <- ${info.client}:${info.clientPort} (blksize=${info.blksize}, size=${info.total} B)`
+      );
+    },
+    onSuccess: (info) => {
+      let archived: string | null = null;
+      try {
+        archived = archiveDownloadedConfig(ROOT_DIR, info.filename);
+      } catch (error) {
+        store.addLog(
+          'error',
+          `配置下载后留档失败: ${info.filename}: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+      store.recordTransfer({
+        client: info.client,
+        filename: info.filename,
+        blksize: info.blksize,
+        transferred: info.transferred,
+        total: info.total,
+        progress: '100%',
+        speed: transferSpeed(info.transferred, info.elapsedMs),
+        status: '传输完成',
+        ...deviceForFilename(info.filename),
+      });
+      store.addLog(
+        'success',
+        `设备拉取文件成功: ${info.filename} <- ${info.client} (${info.transferred} B)`
+      );
+      if (archived) store.addLog('info', `配置已下发并留档为 ${archived}，防止重复开局`);
+      broadcastState();
+    },
+    onFailure: (info) => {
+      const progress = info.total > 0 ? Math.min(100, Math.round((info.transferred / info.total) * 100)) : 0;
+      store.recordTransfer({
+        client: info.client,
+        filename: info.filename,
+        blksize: info.blksize,
+        transferred: info.transferred,
+        total: info.total,
+        progress: `${progress}%`,
+        speed: transferSpeed(info.transferred, info.elapsedMs),
+        status: `失败 (${info.error})`,
+        ...deviceForFilename(info.filename),
+      });
+      store.addLog('error', `TFTP 传输失败: ${info.filename} <- ${info.client}: ${info.error}`);
+      broadcastState();
+    },
   });
 
   const sendState = async (res: express.Response) => {
@@ -225,14 +311,43 @@ async function startServer() {
 
   app.post('/api/services/tftp/toggle', async (req, res) => {
     const force = req.body?.running;
-    store.tftpRunning = typeof force === 'boolean' ? force : !store.tftpRunning;
-    store.addLog(
-      store.tftpRunning ? 'success' : 'info',
-      store.tftpRunning
-        ? `TFTP/HTTP 文件服务已启动（端口 ${store.config.tftp.port}，HTTP 通道 /tftp/* 就绪）`
-        : 'TFTP 服务已停止'
-    );
-    await sendState(res);
+    const shouldRun = typeof force === 'boolean' ? force : !tftpServer.isRunning();
+    if (shouldRun) {
+      const serverIp = store.getResolvedServerIp();
+      const localIps = getLocalIps();
+      if (!localIps.includes(serverIp)) {
+        const message = `TFTP 服务器 IP ${serverIp || '未配置'} 不属于本机网卡（当前：${localIps.join('、') || '无可用 IPv4'}），请先同步本机网卡 IP`;
+        store.addLog('error', message);
+        res.status(400).json({ error: message });
+        return;
+      }
+    }
+
+    try {
+      if (shouldRun) await tftpServer.start(store.config.tftp.port || 69);
+      else await tftpServer.stop();
+      store.tftpRunning = tftpServer.isRunning();
+      store.addLog(
+        store.tftpRunning ? 'success' : 'info',
+        store.tftpRunning
+          ? `TFTP 已启动并监听 UDP ${store.config.tftp.port}（HTTP /tftp/* 为备用通道）`
+          : 'TFTP 服务已停止'
+      );
+      await sendState(res);
+    } catch (error) {
+      store.tftpRunning = tftpServer.isRunning();
+      const err = error as NodeJS.ErrnoException;
+      const reason =
+        err.code === 'EADDRINUSE'
+          ? `UDP ${store.config.tftp.port} 已被其他进程占用`
+          : err.code === 'EACCES'
+            ? `UDP ${store.config.tftp.port} 权限不足，请以管理员权限运行`
+            : err.message || String(error);
+      store.addLog('error', `TFTP 启动失败: ${reason}`);
+      await refreshPorts();
+      broadcastState();
+      res.status(500).json({ error: `TFTP 启动失败：${reason}` });
+    }
   });
 
   app.post('/api/services/dhcp/toggle', async (req, res) => {
@@ -248,7 +363,15 @@ async function startServer() {
   });
 
   app.post('/api/services/sync-nic-ip', async (req, res) => {
-    const ip = String(req.body?.ip || getLocalIps()[0] || '192.168.253.251').trim();
+    const localIps = getLocalIps();
+    const requestedIp = String(req.body?.ip || '').trim();
+    const ip = requestedIp || localIps[0] || '';
+    if (!ip || !localIps.includes(ip)) {
+      const message = `不能同步非本机网卡 IP ${requestedIp || '（空）'}；当前可用：${localIps.join('、') || '无可用 IPv4'}`;
+      store.addLog('error', message);
+      res.status(400).json({ error: message });
+      return;
+    }
     store.config.dhcp.server_ip = ip;
     store.config.dhcp.tftp = ip;
     const parts = ip.split('.');

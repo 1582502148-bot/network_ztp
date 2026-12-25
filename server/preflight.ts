@@ -9,6 +9,7 @@ export function buildPreflightReport(params: {
   scriptExists: boolean;
   scriptMetaServerIp: string;
   resolvedServerIp: string;
+  localIps: string[];
   configFiles: string[];
   versionFiles: string[];
 }): PreflightResult {
@@ -19,6 +20,7 @@ export function buildPreflightReport(params: {
     scriptExists,
     scriptMetaServerIp,
     resolvedServerIp,
+    localIps,
     configFiles,
     versionFiles,
   } = params;
@@ -74,7 +76,23 @@ export function buildPreflightReport(params: {
     });
   }
 
-  // 3. option67 bootfile
+  // 3. 服务器 IP 必须属于真实本机网卡
+  const resolvedOnNic = Boolean(resolvedServerIp && localIps.includes(resolvedServerIp));
+  const scriptOnNic = !scriptMetaServerIp || localIps.includes(scriptMetaServerIp);
+  if (!resolvedOnNic || !scriptOnNic) {
+    const invalid = [
+      ...(!resolvedOnNic ? [`当前服务器 IP ${resolvedServerIp || '未配置'}`] : []),
+      ...(!scriptOnNic ? [`已生成脚本 IP ${scriptMetaServerIp}`] : []),
+    ].join('、');
+    items.push({
+      level: 'error',
+      text: `${invalid} 不属于本机网卡（检测到：${localIps.join('、') || '无可用 IPv4'}）——请同步真实网卡 IP 并重新生成脚本`,
+      actionKey: 'sync_ip',
+      actionLabel: '同步本机网卡 IP',
+    });
+  }
+
+  // 4. option67 bootfile
   const bf = (config.dhcp?.bootfile || '').trim();
   if (bf === PREFLIGHT_BOOTFILE) {
     items.push({
@@ -90,7 +108,7 @@ export function buildPreflightReport(params: {
     });
   }
 
-  // 4. 引导脚本文件存在
+  // 5. 引导脚本文件存在
   if (scriptExists) {
     items.push({
       level: 'ok',
@@ -105,7 +123,7 @@ export function buildPreflightReport(params: {
     });
   }
 
-  // 5. 配置文件齐备
+  // 6. 配置文件齐备
   const devices = Object.values(config.devices || {});
   const cfgLows = new Set(configFiles.map((n) => n.toLowerCase()));
   const missingCfg: string[] = [];
@@ -156,7 +174,7 @@ export function buildPreflightReport(params: {
     });
   }
 
-  // 6. 版本文件齐备
+  // 7. 版本文件齐备
   const verLows = new Set(versionFiles.map((n) => n.toLowerCase()));
   const missingVer: string[] = [];
   for (const dev of devices) {
@@ -182,7 +200,7 @@ export function buildPreflightReport(params: {
     });
   }
 
-  // 7. DHCP 方案提示
+  // 8. DHCP 方案提示
   if (dhcpRunning) {
     items.push({
       level: 'warn',
